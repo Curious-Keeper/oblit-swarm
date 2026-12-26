@@ -134,6 +134,8 @@ States: `blocked`, `pending`, `leased`, `verified`, `disputed`, `failed`.
 - `disputed -> failed`: still no agreement after 3 tie-breakers. The study becomes `failed`, no more tasks are handed out, and workers stop. A late receipt that brings agreement still settles the task.
 - `failed -> pending`: the operator runs `oblit retry-failed <study_id> --data-dir <dir>`. The old receipts stay in the database but no longer count. Every lease for the failed attempt is permanently invalidated for receipt submission and upload, including after a coordinator restart. Late receipts remain eligible until an explicit retry.
 
+Receipts agree only if the metrics that later stages use (`DECISION_METRICS` in `blobs.py`) also match: decimal values within `atol`/`rtol`, all others exactly.
+
 ### 5.2 Cross-Architecture Precision
 
 Entry blocks (`0, 1`) and terminal block (`N-1`) execute in `float32` while interior blocks execute in `compute_dtype` (default `float32`), preventing Ada (`cu126`) vs Blackwell (`cu130`) outlier divergence under standard and layer-0 ablation workloads within participant VRAM caps.
