@@ -123,8 +123,10 @@ def test_applicability_explains_every_unsupported_combination() -> None:
     assert ok.supported is True
     bad_arch = check_applicability("mamba", "cuda", "tournament")
     assert bad_arch.supported is False and "State-space" in bad_arch.reason
-    bad_bk = check_applicability("qwen2", "rocm", "abliterate")
-    assert bad_bk.supported is False and "ROCm" in bad_bk.reason
+    rocm = check_applicability("qwen2", "rocm", "abliterate")
+    assert rocm.supported is True and "Experimental Linux ROCm" in rocm.reason
+    bad_bk = check_applicability("qwen2", "mps", "abliterate")
+    assert bad_bk.supported is False and "MPS" in bad_bk.reason
     bad_wf = check_applicability("qwen2", "cuda", "nonexistent")
     assert bad_wf.supported is False and "Unknown workflow" in bad_wf.reason
 

@@ -34,6 +34,10 @@ Pinned to upstream OBLITERATUS (`acfd373`):
 2. Install: `sudo dpkg -i oblit-swarm_0.1.0_amd64.deb`.
 3. Open a signed `.oblit` or run `oblit-swarm gui study.oblit`.
 
+### AMD GPUs on Linux (experimental)
+
+Use a separate environment with the ROCm build of PyTorch; the packaged launchers still provision CPU or NVIDIA builds. See [ROCm setup and validation](docs/ROCM.md). AMD devices retain PyTorch's `cuda:0` device name and are reported as `rocm` in the UI.
+
 ## Researcher CLI
 
 ```sh

@@ -156,7 +156,7 @@ UNSUPPORTED_ARCHITECTURE_REASONS: dict[str, str] = {
 SUPPORTED_BACKENDS: dict[str, dict[str, Any]] = {
     "cuda": {"supported": True, "reason": "Full FP16/BF16/FP32 partitioned GPU compute with VRAM fraction cap and duty-cycle/MPS pacing."},
     "cpu": {"supported": True, "reason": "Supported for distillation, export, verification, and small/medium partitions; slow on 70B+ layers."},
-    "rocm": {"supported": False, "reason": "ROCm wheelhouse and sustained compute-share pacing are not yet qualified for alpha distribution."},
+    "rocm": {"supported": True, "experimental": True, "reason": "Experimental Linux ROCm via PyTorch HIP; validate CPU agreement, allocator limits, and pacing on each GPU/runtime combination."},
     "mps": {"supported": False, "reason": "Apple Silicon MPS memory-fraction enforcement is not yet qualified for multi-user 72B partitions."},
 }
 
@@ -209,6 +209,7 @@ def build_applicability_matrix(model_type: str, workflow: str) -> list[dict[str,
                 "backend": rec.backend,
                 "workflow": rec.workflow,
                 "supported": rec.supported,
+                "experimental": rec.supported and SUPPORTED_BACKENDS[bk].get("experimental", False),
                 "reason": rec.reason,
                 "upstream_revision": rec.upstream_revision,
             }

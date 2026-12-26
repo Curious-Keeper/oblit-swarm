@@ -234,6 +234,7 @@ class SwarmWorker:
         if self.device_override:
             return self.device_override
         if self.limits.gpu_vram_gb > 0 and self.capabilities["gpu"]["available"]:
+            # Both NVIDIA CUDA and AMD ROCm use cuda:N in PyTorch.
             return "cuda:0"
         return "cpu"
 

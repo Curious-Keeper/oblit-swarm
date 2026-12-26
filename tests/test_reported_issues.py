@@ -316,7 +316,8 @@ def test_unknown_workflow_names_the_valid_ones() -> None:
 
 
 @pytest.mark.parametrize("model_type", sorted(SUPPORTED_ARCHITECTURES))
-def test_partitioned_output_matches_the_full_model(tmp_path: Path, model_type: str) -> None:
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda:0", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA or ROCm GPU"))])
+def test_partitioned_output_matches_the_full_model(tmp_path: Path, model_type: str, device: str) -> None:
     torch.manual_seed(0)
     config = AutoConfig.for_model(
         model_type, vocab_size=128, hidden_size=32, intermediate_size=64, num_hidden_layers=4, num_attention_heads=4,
@@ -330,8 +331,8 @@ def test_partitioned_output_matches_the_full_model(tmp_path: Path, model_type: s
     spec = SimpleNamespace(model=SimpleNamespace(config_json=config.to_dict(), model_type=model_type), workflow=SimpleNamespace(kind="probe"))
     study: Any = SimpleNamespace(spec=spec)
     files = sorted(tmp_path.glob("*.safetensors"))
-    hidden, _ = PartitionStage(study, files, 0, 2, compute_dtype="float32").forward(ids)
-    logits, _ = PartitionStage(study, files, 2, 4, need_logits=True, compute_dtype="float32").forward(hidden)
+    hidden, _ = PartitionStage(study, files, 0, 2, compute_dtype="float32", device=device).forward(ids)
+    logits, _ = PartitionStage(study, files, 2, 4, need_logits=True, compute_dtype="float32", device=device).forward(hidden)
     assert torch.allclose(logits, full, atol=1e-5)
 
 

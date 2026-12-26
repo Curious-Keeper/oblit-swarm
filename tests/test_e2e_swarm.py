@@ -280,8 +280,8 @@ def test_stale_lease_reaper_recovers_crashed_worker(tmp_path: Path) -> None:
     assert a2 is not None and a2["task_id"] == a1["task_id"]
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA GPU")
-def test_partial_gpu_compute_limit_under_sustained_cuda_load() -> None:
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA or ROCm GPU")
+def test_partial_gpu_compute_limit_under_sustained_gpu_load() -> None:
     receipt = verify_partial_gpu_limit(target_pct=50, duration_s=1.5)
     assert receipt["verified"] is True, receipt
     assert 38.0 <= receipt["measured_duty_pct"] <= 62.0

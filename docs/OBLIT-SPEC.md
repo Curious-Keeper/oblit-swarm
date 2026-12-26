@@ -148,9 +148,11 @@ Entry blocks (`0, 1`) and terminal block (`N-1`) execute in `float32` while inte
 
 1. `cpu_cores`: `torch.set_num_threads`, `OMP_NUM_THREADS`/`MKL_NUM_THREADS`, OS affinity.
 2. `ram_gb`: task admission and the largest coordinator reply. Memory use during a task is not measured.
-3. `gpu_vram_gb`: task admission and `torch.cuda.set_per_process_memory_fraction`.
-4. `gpu_compute_pct`: CUDA MPS `CUDA_MPS_ACTIVE_THREAD_PERCENTAGE` or calibrated inter-layer duty-cycle pacing (sustained-load verified before permitting `<100%`).
+3. `gpu_vram_gb`: task admission and `torch.cuda.set_per_process_memory_fraction` on CUDA and ROCm. A failed allocator-cap call stops work instead of silently ignoring the selected limit. The cap covers PyTorch's allocator, not every driver or library allocation.
+4. `gpu_compute_pct`: CUDA MPS `CUDA_MPS_ACTIVE_THREAD_PERCENTAGE` or calibrated inter-layer duty-cycle pacing (sustained-load verified before permitting `<100%`). ROCm uses duty-cycle pacing and ignores NVIDIA MPS environment variables. Measured duty cycle is not a hardware-enforced compute quota.
 5. `disk_gb`: hard limit for the shard cache, with LRU eviction of shards and unused tokenizers before a download. Exported models are not counted.
+
+Linux ROCm is experimental. PyTorch HIP devices use `cuda:N` for execution while capability records identify the backend as `rocm`. Newly generated applicability records mark ROCm as `experimental`; older manifests retain their signed compatibility descriptions. See [ROCm setup and validation](ROCM.md).
 
 ## 6. Analytics and Reporting
 
