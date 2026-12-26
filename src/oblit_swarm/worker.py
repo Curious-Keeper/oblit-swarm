@@ -17,6 +17,7 @@ from oblit_swarm.dag import _eval_prompts_list, build_bayesian_trial_tasks, buil
 from oblit_swarm.research_flows import KERNEL_SPACE
 from oblit_swarm.resources import ComputePacer, ResourceLimits, apply_runtime_limits, detect_host_capabilities
 from oblit_swarm.science import (
+    InvalidLogitsError,
     run_ablation_partition,
     run_ablation_summarize,
     run_bayesian_select,
@@ -673,6 +674,9 @@ class SwarmWorker:
                     status_resp.raise_for_status()
                     st = status_resp.json()
                     failures = 0
+                except InvalidLogitsError:
+                    # Reconnecting cannot repair invalid model scores.
+                    raise
                 except Exception as exc:
                     failures += 1
                     self._update_status(state="error", last_error=str(exc))

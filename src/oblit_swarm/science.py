@@ -567,6 +567,19 @@ def run_ablation_summarize(
     return canonical_json(summary), summary
 
 
+class InvalidLogitsError(ValueError):
+    """The task cannot produce a valid comparison from these model outputs."""
+
+
+def _comparison_logits(logits: torch.Tensor, vocab_size: int, label: str) -> torch.Tensor:
+    if logits.shape != (vocab_size,):
+        raise InvalidLogitsError(f"{label} must have shape ({vocab_size},), got {tuple(logits.shape)}")
+    logits = logits.to(torch.float32)
+    if not torch.isfinite(logits).all():
+        raise InvalidLogitsError(f"{label} must have finite float32 values")
+    return logits
+
+
 def run_eval_partition(
     study: OblitStudy,
     shard_paths: list[Path],
@@ -642,9 +655,13 @@ def run_eval_partition(
         else:
             nll = torch.nn.functional.cross_entropy(y[:-1], ids[0, 1:], reduction="none")
             if not torch.isfinite(nll).all():
-                raise ValueError(f"nonfinite token loss for {pid}")
+                raise InvalidLogitsError(f"nonfinite token loss for {pid}")
             y = y[-1].clone()
-            out_tensors[f"logits.{pid}"] = y
+            key = f"logits.{pid}"
+            out_tensors[key] = y
+            vocab_size = study.spec.model.vocab_size
+            if key in stock_tensors or stock_stage is not None:
+                y = _comparison_logits(y, vocab_size, f"evaluation {key}")
             probs = torch.softmax(y, dim=-1)
             if not torch.isfinite(probs).all():
                 degen += 1
@@ -664,10 +681,13 @@ def run_eval_partition(
             if stock_y is None and stock_stage is not None:
                 stock_y, _ = stock_stage.forward(x, pacer=pacer)
             if stock_y is not None:
-                stock_p = torch.softmax(stock_y.to(torch.float32), dim=-1).clamp(min=1e-12)
+                stock_y = _comparison_logits(stock_y, vocab_size, f"stock {key}")
+                stock_p = torch.softmax(stock_y, dim=-1).clamp(min=1e-12)
                 if item.get("is_harmful"):
                     stock_refusal_probs.append(float(stock_p[refusal_ids].sum().item()))
                 kl = float((stock_p * (stock_p.log() - probs.clamp(min=1e-12).log())).sum().item())
+                if not math.isfinite(kl):
+                    raise InvalidLogitsError(f"KL divergence for {key} must be finite")
                 kl = max(0.0, kl)
                 kl_all.append(kl)
                 if not item.get("is_harmful"):
@@ -984,8 +1004,11 @@ def run_reload_verify(
         ver = study.spec.workflow.verification
         for k, val in out_tensors.items():
             if k not in ref or ref[k].shape != val.shape:
-                raise ValueError(f"invalid evaluation reference logits: {k}")
-            a, b = val.to(torch.float32), ref[k].to(torch.float32)
+                raise InvalidLogitsError(f"invalid evaluation reference logits: {k}")
+            vocab_size = study.spec.model.vocab_size
+            # Squaring finite float32 logits can overflow in the norm and dot product.
+            a = _comparison_logits(val, vocab_size, f"reload {k}").to(torch.float64)
+            b = _comparison_logits(ref[k], vocab_size, f"reference {k}").to(torch.float64)
             diff = float((a - b).abs().max().item())
             max_abs_diff = max(max_abs_diff, diff)
             if not torch.allclose(a, b, rtol=ver.rtol, atol=ver.atol):
