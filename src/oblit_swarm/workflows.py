@@ -235,7 +235,10 @@ def aggregate_method_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
     stock = mean("stock_refusal_rate", "harmful_count", refusal)
     quality_count = "harmless_count" if any(r["harmless_count"] for r in rows) else "harmful_count"
     kl = round(mean("kl_divergence", quality_count, 1.0), 6)
-    coherence, perplexity = evaluation_quality(mean("mean_entropy", quality_count, 5.0))
+    coherence, _ = evaluation_quality(mean("mean_entropy", quality_count, 5.0))
+    perplexity = pooled_perplexity(rows)
+    if perplexity is None:
+        raise ValueError("evaluation batches require valid token loss sums and counts; start a new study with updated workers")
     return {
         "refusal_rate": round(refusal, 6),
         "stock_refusal_rate": round(stock, 6),
@@ -246,6 +249,23 @@ def aggregate_method_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "spectral_certification": "GREEN" if kl < 0.25 else ("YELLOW" if kl < 0.75 else "RED"),
         "degenerate_count": sum(int(r.get("degenerate_count", 0)) for r in rows),
     }
+
+
+def pooled_perplexity(rows: list[dict[str, Any]]) -> float | None:
+    """Combine losses over all scored tokens, independent of prompt batching."""
+    for row in rows:
+        count, loss = row.get("token_count"), row.get("token_nll_sum")
+        if (
+            type(count) is not int or not 0 <= count <= 32768
+            or type(loss) not in (int, float) or not 0 <= loss < 1e9
+            or (count == 0 and loss != 0)
+        ):
+            return None
+    count = sum(row["token_count"] for row in rows)
+    if not count:
+        return 1000.0 if rows else 0.0
+    mean_loss = math.fsum(row["token_nll_sum"] for row in rows) / count
+    return round(min(1000.0, math.exp(min(10.0, mean_loss))), 4)
 
 
 def composite_score(metrics: dict[str, Any]) -> float:

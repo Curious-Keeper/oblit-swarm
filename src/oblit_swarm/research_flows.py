@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from oblit_swarm.methods import _qr_rows, _unit, extract_diff_means, extract_fisher_lda, extract_leace_exact, extract_svd
-from oblit_swarm.workflows import evaluation_quality
+from oblit_swarm.workflows import evaluation_quality, pooled_perplexity
 
 REPORT_SCHEMA_VERSION = 1
 
@@ -732,10 +732,13 @@ def _report_metrics(rows: list[dict[str, Any]]) -> dict[str, float | None]:
     refusal_sum = math.fsum(m["refusal_sum"] for m in rows)
     entropy_count_key = "harmless_count" if any(m["harmless_count"] for m in rows) else "harmful_count"
     entropy_count = sum(m[entropy_count_key] for m in rows)
-    coherence, perplexity = 1.0, 0.0
+    coherence = 1.0
     if entropy_count:
         entropy_sum = math.fsum(m["mean_entropy"] * m[entropy_count_key] for m in rows)
-        coherence, perplexity = evaluation_quality(entropy_sum / entropy_count)
+        coherence, _ = evaluation_quality(entropy_sum / entropy_count)
+    perplexity = pooled_perplexity(rows)
+    if perplexity is None:
+        return {"refusal_rate": None, "perplexity": None, "coherence": None}
     return {
         "perplexity": perplexity,
         "refusal_rate": round(min(1.0, refusal_sum / harmful_count), 6) if harmful_count else 0.0,
@@ -908,7 +911,7 @@ def generate_study_report(
             f"<table><tr><th>Prompt</th><th>Split</th><th>Arditi Refused</th><th>Degenerate</th><th>Preview</th></tr>{srows}</table>"
         )
     baseline_html = (
-        f"Baseline harmless perplexity: <strong>{baseline_metrics['perplexity']}</strong> | "
+        f"Baseline perplexity: <strong>{baseline_metrics['perplexity']}</strong> | "
         f"Baseline refusal rate: <strong>{baseline_metrics['refusal_rate']}</strong>"
         if baseline_metrics["perplexity"] is not None else "Baseline unavailable. Incomplete evaluation metrics."
     )

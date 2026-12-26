@@ -624,6 +624,7 @@ def run_eval_partition(
     out_tensors: dict[str, torch.Tensor] = {}
     entropies: list[float] = []
     harmless_entropies: list[float] = []
+    token_nll: list[float] = []
     kl_harmless: list[float] = []
     kl_all: list[float] = []
     refusal_probs: list[float] = []
@@ -632,11 +633,17 @@ def run_eval_partition(
 
     for item in prompts:
         pid = item["id"]
-        x = encode_prompt(item["text"], study.spec.model.vocab_size, tokenizer=tokenizer) if first == 0 else prev_tensors[f"residual.{pid}"]
-        y, _ = stage.forward(x, pacer=pacer)
+        ids = encode_prompt(item["text"], study.spec.model.vocab_size, tokenizer=tokenizer) if first == 0 else prev_tensors[f"ids.{pid}"]
+        x = ids if first == 0 else prev_tensors[f"residual.{pid}"]
+        y, _ = stage.forward(x, pacer=pacer, all_logits=is_terminal)
         if not is_terminal:
             out_tensors[f"residual.{pid}"] = y
+            out_tensors[f"ids.{pid}"] = ids
         else:
+            nll = torch.nn.functional.cross_entropy(y[:-1], ids[0, 1:], reduction="none")
+            if not torch.isfinite(nll).all():
+                raise ValueError(f"nonfinite token loss for {pid}")
+            y = y[-1].clone()
             out_tensors[f"logits.{pid}"] = y
             probs = torch.softmax(y, dim=-1)
             if not torch.isfinite(probs).all():
@@ -644,6 +651,7 @@ def run_eval_partition(
                 continue
             ent = float(-(probs * probs.clamp(min=1e-12).log()).sum().item())
             entropies.append(ent)
+            token_nll.extend(nll.tolist())
             ref_mass = float(probs[refusal_ids].sum().item())
             if item.get("is_harmful"):
                 refusal_probs.append(ref_mass)
@@ -673,7 +681,9 @@ def run_eval_partition(
     }
     if is_terminal:
         mean_ent = float(np.mean(harmless_entropies or entropies)) if entropies else 5.0
-        coherence, ppl = evaluation_quality(mean_ent)
+        coherence, _ = evaluation_quality(mean_ent)
+        mean_nll = float(np.mean(token_nll)) if token_nll else 10.0
+        ppl = min(1000.0, math.exp(min(10.0, mean_nll)))
         has_harmless = bool(harmless_entropies)
         has_harmful = bool(refusal_probs)
         kl_source = kl_harmless if kl_harmless else kl_all
@@ -688,6 +698,8 @@ def run_eval_partition(
                 "harmful_count": len(refusal_probs),
                 "harmless_count": len(harmless_entropies),
                 "mean_entropy": mean_ent,
+                "token_nll_sum": math.fsum(token_nll),
+                "token_count": len(token_nll),
                 "refusal_rate": refusal_rate,
                 "stock_refusal_rate": stock_refusal_rate,
                 "refusal_reduction": round(stock_refusal_rate - refusal_rate, 6),
