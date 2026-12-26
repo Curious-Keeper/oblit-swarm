@@ -57,7 +57,7 @@ The packaging test additionally needs `dpkg-deb`. CPU CI checks detection and fa
 - Radeon AI PRO R9700 (`gfx1201`, 31.86 GiB), Arch Linux, installed ROCm 10.2 runtime.
 - Python 3.12.16, PyTorch `2.16.0+rocm10.2` (HIP component `7.17.26434`), Transformers 5.27.1: **207 passed, no skips**, including five GPU architecture comparisons, allocator rejection, pacing, and the mixed CPU/GPU tournament with restart/export/reload.
 - CPU environment: PyTorch `2.14.1+cpu`, Transformers 5.14.1: **200 passed, 7 GPU-only cases skipped**. Resource tests also pass after the final import-handling cleanup.
-- The ROCm environment passes `uv pip check`. Both CPU CI matrix jobs passed on the published integration baseline; feature-branch CI still needs a published commit.
+- Both environments pass `uv pip check`. CPU CI runs the minimum supported and latest 5.x Transformers versions; GPU qualification is local.
 
 Logs are temporary local artifacts at `/tmp/oblit-rocm-gpu-tests.log` and `/tmp/oblit-rocm-cpu-tests.log`. These results cover small synthetic models on one AMD card. They do not qualify other AMD GPUs, Windows, large production models, or NVIDIA hardware.
 
