@@ -699,6 +699,12 @@ def run_eval_partition(
             }
         )
         metrics["composite_score"] = round(composite_score(metrics), 6)
+        metrics.update(
+            harmful_count=len(refusal_probs),
+            harmless_count=len(harmless_entropies),
+            refusal_sum=math.fsum(min(1.0, p) for p in refusal_probs),
+            mean_entropy=float(np.mean(harmless_entropies)) if harmless_entropies else mean_ent,
+        )
 
     return save_st_bytes(out_tensors), metrics
 
