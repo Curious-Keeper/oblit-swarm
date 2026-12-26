@@ -35,6 +35,11 @@ class ResourceLimits:
         )
 
 
+def _gpu_backend(torch: Any) -> str:
+    # ROCm intentionally uses PyTorch's cuda device names and APIs.
+    return "rocm" if getattr(torch.version, "hip", None) else "cuda"
+
+
 def detect_host_capabilities(cache_dir: Path | None = None) -> dict[str, Any]:
     """Measure actual CPU, RAM, GPU, disk, and enforced GPU compute limit mechanism."""
     cpu_count = os.cpu_count() or 1
@@ -56,13 +61,15 @@ def detect_host_capabilities(cache_dir: Path | None = None) -> dict[str, Any]:
         import torch
 
         if torch.cuda.is_available():
+            backend = _gpu_backend(torch)
             props = torch.cuda.get_device_properties(0)
             free_b, total_b = torch.cuda.mem_get_info(0)
-            mps_active = bool(os.environ.get("CUDA_MPS_PIPE_DIRECTORY"))
+            mps_active = backend == "cuda" and bool(os.environ.get("CUDA_MPS_PIPE_DIRECTORY"))
             mechanism = "cuda_mps_thread_pct+duty_cycle" if mps_active else "duty_cycle_pacing"
             gpu_info = {
                 "available": True,
-                "backend": "cuda",
+                "backend": backend,
+                "runtime_version": torch.version.hip if backend == "rocm" else torch.version.cuda,
                 "name": props.name,
                 "vram_total_gb": round(total_b / (1024**3), 2),
                 "vram_free_gb": round(free_b / (1024**3), 2),
@@ -131,20 +138,26 @@ def apply_runtime_limits(limits: ResourceLimits) -> dict[str, Any]:
 
     try:
         import torch
-
+    except ImportError:
+        return applied
+    try:
         torch.set_num_threads(threads)
-        if torch.cuda.is_available() and limits.gpu_vram_gb > 0:
-            total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
-            frac = max(0.05, min(0.95, limits.gpu_vram_gb / max(total_gb, 0.1)))
-            torch.cuda.set_per_process_memory_fraction(frac, 0)
-            applied["vram_fraction"] = round(frac, 3)
     except Exception:
         pass
+    if limits.gpu_vram_gb > 0:
+        if torch.cuda.is_available():
+            try:
+                total_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+                frac = min(0.95, limits.gpu_vram_gb / total_gb)
+                torch.cuda.set_per_process_memory_fraction(frac, 0)
+                applied["vram_fraction"] = frac
+            except Exception as exc:
+                raise RuntimeError("cannot apply the selected GPU memory limit; use CPU mode or a compatible PyTorch build") from exc
     return applied
 
 
 class ComputePacer:
-    """Calibrated duty-cycle pacer enforcing partial GPU compute share on standard CUDA."""
+    """Calibrated duty-cycle pacer for CUDA and ROCm GPU execution."""
 
     def __init__(self, target_pct: int, *, min_sleep_s: float = 0.005) -> None:
         self.target_pct = max(10, min(100, int(target_pct)))
@@ -188,15 +201,15 @@ class ComputePacer:
 
 
 def verify_partial_gpu_limit(target_pct: int = 50, duration_s: float = 2.0) -> dict[str, Any]:
-    """Verify partial GPU compute limit under sustained CUDA load before offering it in the UI."""
+    """Verify partial GPU pacing under sustained CUDA/ROCm load before offering it in the UI."""
     import torch
 
     if not torch.cuda.is_available():
-        return {"verified": False, "reason": "CUDA device unavailable", "target_pct": target_pct}
+        return {"verified": False, "reason": "CUDA/ROCm device unavailable", "target_pct": target_pct}
 
     a = torch.randn((2048, 2048), device="cuda", dtype=torch.float16)
     b = torch.randn((2048, 2048), device="cuda", dtype=torch.float16)
-    # Warm up cuBLAS handle before measuring sustained duty cycle.
+    # Warm up the BLAS handle before measuring sustained duty cycle.
     _ = a @ b
     torch.cuda.synchronize()
 
@@ -220,4 +233,5 @@ def verify_partial_gpu_limit(target_pct: int = 50, duration_s: float = 2.0) -> d
         "measured_duty_pct": measured,
         "steps": steps,
         "device": torch.cuda.get_device_name(0),
+        "backend": _gpu_backend(torch),
     }

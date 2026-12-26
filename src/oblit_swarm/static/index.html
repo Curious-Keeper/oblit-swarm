@@ -259,7 +259,7 @@ async function previewAuthor() {
     const res = await postApi('/api/author/preview', authorBody());
     const s = res.spec;
     const rows = s.workflow.applicability.map(a =>
-      `<tr><td>${esc(a.backend)}</td><td>${a.supported ? '<span class="pill ok">Supported</span>' : '<span class="pill warn">Unsupported</span>'}</td><td>${esc(a.reason)}</td></tr>`
+      `<tr><td>${esc(a.backend)}</td><td>${a.supported ? (a.experimental ? '<span class="pill warn">Experimental</span>' : '<span class="pill ok">Supported</span>') : '<span class="pill warn">Unsupported</span>'}</td><td>${esc(a.reason)}</td></tr>`
     ).join('');
     document.getElementById('authorPreview').innerHTML =
       `<p><strong>${esc(s.model.repo)}</strong> @ <code>${esc(s.model.revision)}</code> (${esc(s.model.num_hidden_layers)} layers, ${esc(res.partition_count)} partitions, ${esc(res.probe_pairs)} probe pairs, ${esc(res.eval_count)} held-out eval prompts, stages: ${s.workflow.stages.map(esc).join(' &rarr; ')})</p>` +
@@ -300,9 +300,9 @@ async function refresh() {
   const c = st.capabilities;
   const g = c.gpu;
   document.getElementById('hostCaps').textContent =
-    `This machine (${c.os}/${c.arch}): ${c.cpu_cores} CPUs, ${c.ram_total_gb} GB RAM, ${c.disk_free_gb} GB free disk, GPU: ${g.available ? g.name + ' (' + g.vram_total_gb + ' GB VRAM)' : 'CPU only'}`;
+    `This machine (${c.os}/${c.arch}): ${c.cpu_cores} CPUs, ${c.ram_total_gb} GB RAM, ${c.disk_free_gb} GB free disk, GPU: ${g.available ? g.name + ' (' + g.backend + ', ' + g.vram_total_gb + ' GB VRAM)' : 'CPU only'}`;
   document.getElementById('gpuEnforcement').textContent =
-    g.available ? `Enforced GPU limits: ${g.enforced_limits.join('; ')} | Partial share verified: ${g.partial_compute_verified}` : 'No CUDA GPU detected.';
+    g.available ? `Enforced GPU limits: ${g.enforced_limits.join('; ')} | Partial share verified: ${g.partial_compute_verified}` : 'No CUDA/ROCm GPU detected by PyTorch.';
   if (st.study) {
     const req = st.study_requirements;
     const sig = st.study_signer || {};
