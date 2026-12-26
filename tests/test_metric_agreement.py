@@ -19,6 +19,13 @@ from test_spec_and_workflows import _sample_model_spec
     [
         ("refusal_rate", 0.0, 0.9, 0.901),
         ("has_harmful", 0.01, False, False),
+        ("prompt_count", 1, 4, 4),
+        ("harmful_count", 1, 3, 3),
+        ("harmless_count", 1, 2, 2),
+        ("token_count", 1, 32, 32),
+        ("token_nll_sum", 0.0, 16.0, 16.001),
+        ("mean_entropy", 0.0, 4.0, 4.001),
+        ("refusal_sum", 0.0, 0.9, 0.901),
     ],
 )
 def test_a_false_metric_does_not_settle_a_task(

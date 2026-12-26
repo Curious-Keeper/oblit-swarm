@@ -149,7 +149,7 @@ def test_study_outcome_uses_terminal_reload_result(
     if finish_evaluation_last:
         oblit_path = save_oblit(study, tmp_path / "study.oblit")
         monkeypatch.setattr("oblit_swarm.gui.httpx.get", lambda url, **_: client.get(url))
-        desktop = TestClient(create_gui_app(tmp_path / "desktop", initial_oblit=oblit_path))
+        desktop = TestClient(create_gui_app(tmp_path / "desktop", initial_oblit=oblit_path), base_url="http://127.0.0.1")
         snapshot = desktop.get("/api/state").json()
         assert snapshot["remote_status"]["status"] == "failed"
         assert snapshot["remote_results"]["export"]["export_dir"] == "test-export"

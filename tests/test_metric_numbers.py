@@ -43,6 +43,18 @@ def test_bad_metric_number_is_refused_and_the_task_can_still_settle(tmp_path: Pa
         reply = submit(key, task, {"perplexity": value})
         assert reply.status_code == 400, value
         assert "perplexity" in reply.json()["detail"]
+    for name in ("prompt_count", "harmful_count", "harmless_count", "token_count"):
+        for value in ("1", None, True, -1, 1.5, 10**400):
+            reply = submit(key, task, {name: value})
+            assert reply.status_code == 400, (name, value)
+            assert name in reply.json()["detail"]
+    for name in ("mean_entropy", "token_nll_sum", "refusal_sum"):
+        for value in ("1", None, True, -1, 10**400):
+            reply = submit(key, task, {name: value})
+            assert reply.status_code == 400, (name, value)
+            assert name in reply.json()["detail"]
+    for metrics in ({"token_count": 0, "token_nll_sum": 1.0}, {"harmful_count": 1, "refusal_sum": 2.0}):
+        assert submit(key, task, metrics).status_code == 400
     store.release_lease(task["lease_id"])
 
     key, again = claim("h2")

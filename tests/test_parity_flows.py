@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 
 import httpx
+import pytest
 import torch
 from fastapi.testclient import TestClient
 from safetensors.torch import load as load_st
@@ -238,7 +239,7 @@ def test_e2e_ablation_study_preset_and_report(tmp_path: Path) -> None:
         assert seen_strats == {"layer_removal", "head_pruning", "ffn_ablation", "embedding_ablation"}
         baseline = rep["results_json"]["baseline_metrics"]
         reference = httpx.get(f"{coord.url}/v1/studies/{study.study_id}/tasks/eval:stock:b2:p1").json()
-        assert baseline["perplexity"] == reference["metrics"]["perplexity"]
+        assert baseline["perplexity"] == pytest.approx(reference["metrics"]["perplexity"], abs=0.0001)
         assert baseline["refusal_rate"] > 0
         assert f"perplexity: <strong>{baseline['perplexity']}</strong>" in rep["report_html"]
         rows = list(csv.DictReader(rep["results_csv"].splitlines()))

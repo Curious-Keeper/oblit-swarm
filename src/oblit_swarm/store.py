@@ -436,6 +436,24 @@ class CoordinatorStore:
                     con.execute("ROLLBACK")
                     raise ValueError(f"receipt metric {key} must be 0 or a number with magnitude from 1e-9 to below 1e9")
 
+            for key, upper in (("prompt_count", 256), ("harmful_count", 256), ("harmless_count", 256), ("token_count", 32768)):
+                if key in metrics and (type(metrics[key]) is not int or not 0 <= metrics[key] <= upper):
+                    con.execute("ROLLBACK")
+                    raise ValueError(f"receipt metric {key} must be an integer from 0 to {upper}")
+            for key in ("mean_entropy", "token_nll_sum", "refusal_sum"):
+                if key in metrics and (type(metrics[key]) not in (int, float) or not 0 <= metrics[key] < 1e9):
+                    con.execute("ROLLBACK")
+                    raise ValueError(f"receipt metric {key} must be a finite nonnegative number below 1e9")
+            if "refusal_sum" in metrics and "harmful_count" in metrics and metrics["refusal_sum"] > metrics["harmful_count"]:
+                con.execute("ROLLBACK")
+                raise ValueError("receipt metric refusal_sum exceeds harmful_count")
+            if metrics.get("harmful_count", 0) + metrics.get("harmless_count", 0) > 256:
+                con.execute("ROLLBACK")
+                raise ValueError("receipt metric harmful_count plus harmless_count exceeds batch limit")
+            if metrics.get("token_count") == 0 and metrics.get("token_nll_sum", 0) != 0:
+                con.execute("ROLLBACK")
+                raise ValueError("receipt metric token_nll_sum must be zero when token_count is zero")
+
             study_row = con.execute("SELECT oblit_json FROM studies WHERE study_id=?", (lease["study_id"],)).fetchone()
             study = OblitStudy.model_validate_json(study_row["oblit_json"])
             ver = study.spec.workflow.verification

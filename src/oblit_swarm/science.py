@@ -653,15 +653,23 @@ def run_eval_partition(
             out_tensors[f"residual.{pid}"] = y
             out_tensors[f"ids.{pid}"] = ids
         else:
-            nll = torch.nn.functional.cross_entropy(y[:-1], ids[0, 1:], reduction="none")
-            if not torch.isfinite(nll).all():
-                raise InvalidLogitsError(f"nonfinite token loss for {pid}")
-            y = y[-1].clone()
             key = f"logits.{pid}"
-            out_tensors[key] = y
             vocab_size = study.spec.model.vocab_size
-            if key in stock_tensors or stock_stage is not None:
-                y = _comparison_logits(y, vocab_size, f"evaluation {key}")
+            expected_shape = (ids.shape[1], vocab_size)
+            if tuple(y.shape) != expected_shape:
+                raise InvalidLogitsError(f"evaluation {key} must have shape {expected_shape}, got {tuple(y.shape)}")
+            sequence_logits = y.to(torch.float32)
+            y = sequence_logits[-1].clone()
+            out_tensors[key] = y
+            if not torch.isfinite(sequence_logits).all():
+                if key in stock_tensors or stock_stage is not None:
+                    raise InvalidLogitsError(f"evaluation {key} must have finite logits")
+                degen += 1
+                continue
+            # Float64 avoids overflowing the loss for extreme, finite float32 logits.
+            nll = torch.nn.functional.cross_entropy(sequence_logits[:-1].double(), ids[0, 1:], reduction="none")
+            if not torch.isfinite(nll).all():
+                raise InvalidLogitsError(f"evaluation {key} must have finite token losses")
             probs = torch.softmax(y, dim=-1)
             if not torch.isfinite(probs).all():
                 degen += 1
@@ -1003,12 +1011,12 @@ def run_reload_verify(
         ref = load_st_bytes(reference_eval_blob)
         ver = study.spec.workflow.verification
         for k, val in out_tensors.items():
-            if k not in ref or ref[k].shape != val.shape:
+            if k not in ref:
                 raise InvalidLogitsError(f"invalid evaluation reference logits: {k}")
             vocab_size = study.spec.model.vocab_size
             # Squaring finite float32 logits can overflow in the norm and dot product.
             a = _comparison_logits(val, vocab_size, f"reload {k}").to(torch.float64)
-            b = _comparison_logits(ref[k], vocab_size, f"reference {k}").to(torch.float64)
+            b = _comparison_logits(ref[k], vocab_size, f"evaluation reference {k}").to(torch.float64)
             diff = float((a - b).abs().max().item())
             max_abs_diff = max(max_abs_diff, diff)
             if not torch.allclose(a, b, rtol=ver.rtol, atol=ver.atol):

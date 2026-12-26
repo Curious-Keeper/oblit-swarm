@@ -189,10 +189,12 @@ def test_tournament_select_aggregates_harmless_kl_separately_from_harmful_refusa
     payload = {"methods": ["surgical", "failspy"], "eval_tasks": {"surgical": ["s0", "s1"], "failspy": ["f0", "f1"]}}
     harmful = {
         "harmful_count": 1, "harmless_count": 0, "mean_entropy": 0.4,
+        "token_nll_sum": 6.0, "token_count": 2,
         "refusal_rate": 0.001, "stock_refusal_rate": 0.99,
     }
     harmless = {
         "harmful_count": 0, "harmless_count": 1, "mean_entropy": 0.35,
+        "token_nll_sum": 8.0, "token_count": 4,
         "refusal_rate": 0.0, "stock_refusal_rate": 0.0,
     }
     dep_metrics = {

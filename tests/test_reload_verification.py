@@ -93,7 +93,7 @@ def test_terminal_reload_requires_all_reference_logits(
     model = _sample_model_spec()
     spec = build_study_spec(title="Compare reload logits", model=model, workflow_kind="abliterate")
     study = sign_study(spec, RoutingBlock(trackers=["https://local.test"]), KeyPair.generate())
-    logits = torch.ones(1, 2)
+    logits = torch.ones(model.vocab_size)
     stage = SimpleNamespace(forward=lambda x, pacer: (logits.clone(), None))
     monkeypatch.setattr(science, "PartitionStage", lambda *args, **kwargs: stage)
     prompts = [{"id": "a", "text": "first"}, {"id": "b", "text": "second"}]

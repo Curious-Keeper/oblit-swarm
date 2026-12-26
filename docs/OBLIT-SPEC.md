@@ -99,7 +99,7 @@ Manifest format, trust boundaries, DAG scheduling, and worker execution contract
 - **Manifests are untrusted:** a valid signature only identifies the signer. `shards[].filename` must be a plain `.safetensors` or `.gguf` name, `revision` and `methods[]` single path components, and `repo` `org/model` or `model`; names that Windows reserves, such as `CON`, are refused too. Anything else fails to load. The participant's Hugging Face token is sent only to `https://huggingface.co`, never to `mirrors` or `shards[].url`.
 - **Worker requests:** `POST /v1/workers/register` and `/v1/workers/poll` carry `issued_at` (Unix seconds, accepted within 10 minutes of coordinator time), a fresh random `nonce` (16 to 64 characters), and `signature`, an `oblit.worker-request.v1` signature by the device key over `{"action": "register" | "poll", ...body}`: exactly the fields sent, without `signature` (`401` otherwise). Each signed request is accepted once; the record is kept in memory, so use HTTPS to stop requests from being captured at all. Lease ids authorize heartbeat and release and are returned only to the worker that holds the lease.
 - **Uploads:** `PUT /v1/blobs` needs an `X-Oblit-Upload` header: JSON with `lease_id`, `digest`, `size_bytes`, `issued_at`, `nonce`, and `signature`, signed like a worker request with action `upload` by the key that holds the lease. The body must match the signed digest and size, and a lease can upload only one output. Keys are free to create, so this ties uploads to assigned work but does not stop someone who registers many workers.
-- **Assignments:** workers compare each task with the one they derive from the signed study and refuse a mismatch. Bayesian trials from later waves are checked for stage, layers, shards, and prompts, but not for kernel parameters.
+- **Assignments:** workers compare each task with the one they derive from the signed study and refuse a mismatch. Later Bayesian trials are reconstructed using bounded parameters from the declared kernel space and trial/wave indices. Prompt records (including IDs, labels, ordering, and batches), reference tasks, method IDs, stages, layers, and shards must match that reconstruction. Only coordinator-managed search progress fields on terminal Bayesian tasks may vary.
 - **Downloads:** redirects are followed only from Hugging Face. `--ca-cert` adds a private CA for the coordinator, mirrors, and Hugging Face; public CAs stay trusted.
 - **Public participant data:** study status shows `host_id`, `display_name`, and limits. By default `host_id` is a random value per user account, kept in `~/.oblit-swarm/host-id` (or in the state directory if the home folder is not writable), and `display_name` comes from the device key.
 - **Witnesses:** each worker (and each host, with `require_distinct_host`) contributes at most one receipt per task. `host_id` is self-reported and keys are free to create, so a quorum does not stop one party that runs many identities; use trusted participants when results matter.
@@ -136,6 +136,10 @@ States: `blocked`, `pending`, `leased`, `verified`, `disputed`, `failed`.
 
 Receipts agree only if the metrics that later stages use (`DECISION_METRICS` in `blobs.py`) also match: decimal values within `atol`/`rtol`, all others exactly.
 
+Prompt counts, harmful/harmless counts, refusal mass, mean entropy, token loss sums, and token counts participate in this agreement. Counts must be bounded nonnegative integers; loss sums and entropy must be finite nonnegative numbers. A zero token count requires a zero loss sum. Receipt validation happens before a receipt is stored or counted.
+
+A study whose terminal reload returns `reload_agreed=false` is `failed`, even when every task has a verified receipt. CLI workers return failure and reports expose the reload verdict. `retry-failed` resets disputed tasks that exhausted witnesses; a verified reload mismatch requires diagnosing the exported model and creating a new study.
+
 ### 5.2 Cross-Architecture Precision
 
 Entry blocks (`0, 1`) and terminal block (`N-1`) execute in `float32` while interior blocks execute in `compute_dtype` (default `float32`), preventing Ada (`cu126`) vs Blackwell (`cu130`) outlier divergence under standard and layer-0 ablation workloads within participant VRAM caps.
@@ -149,6 +153,12 @@ Entry blocks (`0, 1`) and terminal block (`N-1`) execute in `float32` while inte
 5. `disk_gb`: hard limit for the shard cache, with LRU eviction of shards and unused tokenizers before a download. Exported models are not counted.
 
 ## 6. Analytics and Reporting
+
+Terminal evaluation uses teacher-forced next-token cross entropy over every available prompt token after the first token. Intermediate partitions carry token IDs with residuals so subsequent partitions do not tokenize again. Workers report `token_nll_sum` and `token_count`; selection and reports sum these statistics before exponentiating the mean loss. Perplexity is capped at 1000. Prompts without scored tokens contribute no loss; an evaluation with no scored tokens reports 1000. Invalid stock-only outputs are counted as degenerate and excluded; comparisons with invalid outputs fail explicitly.
+
+Refusal rates are weighted by harmful prompt count. KL and the entropy-derived coherence proxy use harmless prompt counts when available, otherwise harmful counts. Coherence remains a proxy, and the evaluation field named `spectral_certification` remains a KL threshold rather than a BBP certificate. Ablation deltas use the same stock prompts as the ablation summary. Incomplete baseline statistics are reported as unavailable, without partial averages or CSV deltas.
+
+Upgrade workers and coordinators together and create fresh studies. Old evaluation receipts lack the required sufficient statistics, and existing DAGs do not gain the corrected reload dependencies or ablation references automatically. The manifest format name remains `oblit.study.v1`; it does not negotiate these protocol changes.
 
 - `GET /v1/studies/{study_id}/report` (`results_json`, `results_csv`, `report_html`)
 - `GET /v1/studies/{study_id}/report.html` (standalone HTML with inline SVG charts)

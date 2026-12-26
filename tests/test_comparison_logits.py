@@ -36,9 +36,10 @@ def measure_comparison(monkeypatch, tmp_path):
                     self.logits = reference
 
             def forward(self, *args, **kwargs):
-                return self.logits, {}
+                return (self.logits.unsqueeze(0).repeat(2, *([1] * self.logits.ndim)) if kwargs.get("all_logits") else self.logits), {}
 
         monkeypatch.setattr(science, "PartitionStage", FakePartitionStage)
+        monkeypatch.setattr(science, "encode_prompt", lambda *a, **k: torch.tensor([[0, 1]]))
         reference_blob = None
         if reference is not None and not local_stock:
             reference_blob = save_st_bytes({"logits.p0": reference})
@@ -128,6 +129,7 @@ def test_invalid_comparison_does_not_retry_the_same_task(monkeypatch, measure_co
 
     worker = SimpleNamespace(
         ca_cert=True,
+        _coordinator_client=lambda timeout: nullcontext(),
         register=Mock(),
         run_once=Mock(side_effect=invalid_task),
         _stop_event=Event(),

@@ -15,13 +15,16 @@ def eval_stock(monkeypatch):
         def __init__(self, *args, **kwargs):
             pass
 
-        def forward(self, token_count, *, pacer):
-            logits = torch.full((128,), -math.inf)
+        def forward(self, ids, *, pacer, all_logits=False):
+            token_count = int(ids[0, 0]) or 128
+            logits = torch.full((128,), -1000.0)
             logits[:token_count] = 0.0
-            return logits, {}
+            if int(ids[0, 0]) == 127:
+                logits[:] = float("nan")
+            return (logits.repeat(2, 1) if all_logits else logits), {}
 
     monkeypatch.setattr(science, "PartitionStage", Stage)
-    monkeypatch.setattr(science, "encode_prompt", lambda text, *args, **kwargs: int(text))
+    monkeypatch.setattr(science, "encode_prompt", lambda text, *args, **kwargs: torch.tensor([[127 if text == "0" else int(text) % 128, 0]]))
     monkeypatch.setattr(science, "refusal_token_ids", lambda *args: [0])
     study = SimpleNamespace(
         spec=SimpleNamespace(
@@ -62,7 +65,7 @@ def test_report_pools_mixed_stock_batches_by_prompt(eval_stock):
     entropy = (math.log(128) + math.log(64) + math.log(128)) / 3
     expected = {
         "refusal_rate": round((1 + 1 / 3 + 1 / 17) / 3, 6),
-        "perplexity": round(math.exp(entropy), 4),
+        "perplexity": round(math.exp((math.log(3) + math.log(17) + 2 * math.log(128) + math.log(64)) / 6), 4),
         "coherence": round(1 / (1 + (entropy - 3) * 0.15), 6),
     }
 
@@ -104,7 +107,7 @@ def test_identical_models_have_zero_csv_delta(eval_stock):
         study_status={}, task_records=tasks, distill_meta={}, tournament_result=selection,
     )
     row, = csv.DictReader(report["results_csv"].splitlines())
-    assert float(row["perplexity"]) == report["results_json"]["baseline_metrics"]["perplexity"] == 16.0
+    assert float(row["perplexity"]) == report["results_json"]["baseline_metrics"]["perplexity"] == 4.0
     assert float(row["perplexity_delta"]) == float(row["perplexity_pct_change"]) == 0.0
     assert report["results_json"]["results"][0]["metrics"]["refusal_reduction"] == 0.0
     assert selection["standings"][0]["metrics"]["perplexity"] == 4.0

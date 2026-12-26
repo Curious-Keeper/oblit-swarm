@@ -21,6 +21,8 @@ def test_winner_does_not_depend_on_evaluation_batch_size(batch_size):
             task = f"{method}-{start}"
             tasks[method].append(task)
             metrics[task] = {
+                "token_count": len(harmful) + 2 * len(harmless),
+                "token_nll_sum": 3.0 * len(harmful) + 4.0 * len(harmless),
                 "has_harmful": bool(harmful),
                 "has_harmless": bool(harmless),
                 "harmful_count": len(harmful),
@@ -40,5 +42,5 @@ def test_winner_does_not_depend_on_evaluation_batch_size(batch_size):
         assert scores["refusal_rate"] == 0.124242
         assert scores["refusal_reduction"] == 0.275758
         assert scores["kl_divergence"] == 0.14
-        assert scores["perplexity"] == round(math.exp(136 / 33), 4)
+        assert scores["perplexity"] == round(math.exp(7 / 3), 4)
         assert scores["coherence"] == round(1 / (1 + (136 / 33 - 3) * 0.15), 6)

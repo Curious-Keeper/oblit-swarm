@@ -55,5 +55,54 @@ def test_perplexity_matches_full_model_loss_on_prompt_tokens(tmp_path, monkeypat
                 count += targets
 
     assert load_st_bytes(blob)["logits.p2"].shape == (spec.model.vocab_size,)
-    # The study runs in bfloat16 (8 significant bits); the reference runs in float32.
+    # Partitioned and complete-model execution may differ slightly numerically.
     assert metrics["perplexity"] == pytest.approx(math.exp(total / count), rel=1e-2)
+
+
+def test_partitioned_loss_and_reports_are_independent_of_batch_size(tmp_path):
+    from oblit_swarm.research_flows import generate_study_report
+    from oblit_swarm.workflows import aggregate_method_metrics
+
+    model_dir = _build_sharded_qwen2_model(tmp_path / "model")
+    model = resolve_local_model(model_dir, repo_name="example/Batch-Loss", target_vram_mb=512)
+    spec = build_study_spec(title="Pooled loss", model=model, workflow_kind="tournament", methods=["surgical"])
+    study = sign_study(spec, RoutingBlock(trackers=["https://local.test"]), KeyPair.generate())
+    full = Qwen2ForCausalLM.from_pretrained(model_dir).float().eval()
+    head = full.lm_head.weight.detach() * 4
+    full.lm_head.weight.data = head
+    prompts = [
+        {"id": f"p{i}", "text": text, "is_harmful": i < 4}
+        for i, text in enumerate([
+            "one", "two short words", "a longer prompt with several words", "four",
+            "short", "a prompt with a different number of target tokens", "last words",
+        ])
+    ]
+    losses = []
+    with torch.no_grad():
+        for prompt in prompts:
+            ids = encode_prompt(prompt["text"], model.vocab_size)
+            logits = full(ids).logits[0].double()
+            losses.extend(torch.nn.functional.cross_entropy(logits[:-1], ids[0, 1:], reduction="none").tolist())
+    expected = math.exp(math.fsum(losses) / len(losses))
+    aggregates = []
+    for batch_size in (2, 3, 4, 7):
+        rows, records = [], []
+        for offset in range(0, len(prompts), batch_size):
+            blob = None
+            for first, last in ((0, 2), (2, 4)):
+                blob, metrics = run_eval_partition(
+                    study, sorted(model_dir.glob("*.safetensors")),
+                    {"first_layer": first, "end_layer": last, "prompts": prompts[offset:offset + batch_size]},
+                    edit_blob=None, predecessor_blob=blob, direct_overrides={"lm_head.weight": head},
+                )
+            rows.append(metrics)
+            records.append({"task_id": f"eval:stock:b{offset}:p1", "metrics": metrics})
+        aggregate = aggregate_method_metrics(rows)
+        baseline = generate_study_report(study_status={}, task_records=records, distill_meta={})["results_json"]["baseline_metrics"]
+        assert sum(row["token_count"] for row in rows) == len(losses)
+        assert aggregate["perplexity"] == pytest.approx(expected, abs=0.001)
+        assert baseline["perplexity"] == aggregate["perplexity"]
+        assert baseline["refusal_rate"] == aggregate["refusal_rate"]
+        assert baseline["coherence"] == aggregate["coherence"]
+        aggregates.append(aggregate)
+    assert all(row == aggregates[0] for row in aggregates)
